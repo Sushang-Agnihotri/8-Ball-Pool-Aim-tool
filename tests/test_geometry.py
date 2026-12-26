@@ -69,3 +69,44 @@ def test_difficulty_labels_grow_with_cut_angle():
 
 def test_path_length():
     assert math.isclose(g.path_length([((0, 0), (3, 4)), ((3, 4), (3, 10))]), 11)
+
+
+def test_cut_angle_uses_the_ghost_ball():
+    cue, obj, pocket = (0, 0), (100, 0), (200, 50)
+    assert g.cut_angle(cue, obj, pocket, 10) > g.cut_angle(cue, obj, pocket)
+
+
+def test_best_pocket_avoids_blocked_lines():
+    cue, obj = (20, 90), (100, 50)
+    idx, _ = g.best_pocket(cue, obj, RECT, 3)
+    pocket = g.pocket_centers(RECT)[idx]
+    middle = ((obj[0] + pocket[0]) / 2, (obj[1] + pocket[1]) / 2)
+    res = g.best_pocket(cue, obj, RECT, 3, obstacles=[middle])
+    assert res is None or res[0] != idx
+
+
+def test_first_contact_and_miss():
+    i, centre, d = g.first_contact((0, 0), (5, 0), [(60, 0), (30, 0)], 5)
+    assert i == 1 and math.isclose(d, 20) and math.isclose(centre[0], 20)
+    assert g.first_contact((0, 0), (1, 0), [(30, 11)], 5) is None
+    assert g.first_contact((0, 0), (1, 0), [(-30, 0)], 5) is None
+
+
+def test_cue_after_contact():
+    n = (math.cos(math.radians(30)), math.sin(math.radians(30)))
+    stun = g.cue_after_contact((1, 0), n)
+    assert abs(stun[0] * n[0] + stun[1] * n[1]) < 1e-9
+    assert g.cue_after_contact((1, 0), n, 1)[0] > stun[0] > g.cue_after_contact((1, 0), n, -1)[0]
+
+
+def test_bank_to_pocket_reflects_into_the_pocket():
+    obj, pocket = (120, 60), (200, 100)
+    points = g.bank_to_pocket(obj, pocket, RECT)
+    assert points
+    for hit in points:
+        segs = g.bank_segments(obj, (hit[0] - obj[0], hit[1] - obj[1]), RECT, 2)
+        assert g.dist(segs[0][1], hit) < 1e-6 and g.dist(segs[1][1], pocket) < 1e-6
+
+
+def test_inset_rect():
+    assert g.inset_rect(RECT, 10) == (10, 10, 190, 90)

@@ -14,7 +14,8 @@ import time
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from . import __version__, config, geometry
+from . import __version__, config, geometry, legal, profiles
+from .practice import PracticeWindow
 from .themes import THEMES, next_theme
 
 log = logging.getLogger("pool_aim")
@@ -28,6 +29,9 @@ DEFAULT_FLAGS = {
     "hud": True,
     "animate": True,
     "snap": True,
+    "tangent": True,
+    "solver": False,
+    "ball_rails": False,
 }
 FLAG_LABELS = [
     ("lines", "Pocket lines"),
@@ -38,18 +42,28 @@ FLAG_LABELS = [
     ("hud", "Shot info HUD"),
     ("animate", "Animations"),
     ("snap", "Snap balls to pockets"),
+    ("tangent", "Cue ball path after contact"),
+    ("solver", "Bank shot finder"),
+    ("ball_rails", "Bounce at ball edge (accurate)"),
 ]
+MAX_BLOCKERS = 15
 SHORTCUTS = [
     ("Enter", "Lock / unlock the table"),
     ("Click ball", "Pick up, move, click again to drop"),
+    ("Right-click", "Add / remove a blocking ball"),
     ("1 - 6", "Send last-moved ball to a pocket"),
     ("X", "Swap cue and object ball"),
     ("G", "Toggle ghost ball + cut angle"),
+    ("B", "Toggle bank shot finder"),
+    ("[  and  ]", "Less / more follow on the cue ball"),
     ("C", "Cycle colour theme"),
     ("A", "Toggle animations"),
     ("H", "Toggle shot info HUD"),
     ("O", "Open / close settings"),
     ("R", "Reset table and balls"),
+    ("Ctrl+Z / Ctrl+Y", "Undo / redo"),
+    ("P", "Open the offline practice table"),
+    ("T", "Click-through mode (use the pill to leave)"),
     ("F11", "Cover the whole screen"),
     ("Ctrl+S / Ctrl+L", "Save / load settings"),
     ("F1  or  ?", "Show / hide this help"),
@@ -118,6 +132,21 @@ class IOSSwitch(QtWidgets.QAbstractButton):
         p.drawEllipse(QtCore.QRectF(x, m, d, d))
 
 
+class UnlockPill(QtWidgets.QPushButton):
+    """Small separate window that stays clickable while the overlay itself lets clicks through."""
+
+    def __init__(self, on_click):
+        super().__init__("🖱  Edit overlay")
+        self.setWindowFlags(QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.Tool)
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+        self.setToolTip("Leave click-through mode")
+        self.setStyleSheet(
+            "QPushButton{background:#181a21;color:white;border:1px solid #8a90a2;padding:8px 14px;font-size:13px;}"
+            "QPushButton:hover{background:#3c4050;}"
+        )
+        self.clicked.connect(on_click)
+
+
 class Overlay(QtWidgets.QWidget):
     DEFAULT_TABLE = (34, 171, 1133, 569)
 
@@ -126,6 +155,8 @@ class Overlay(QtWidgets.QWidget):
         self.setFocusPolicy(QtCore.Qt.StrongFocus)
         self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
         self.setWindowFlags(QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.Tool)
+        # Tool windows do not end the program by default, which left a hidden process behind after Esc.
+        self.setAttribute(QtCore.Qt.WA_QuitOnClose, True)
         self.setMouseTracking(True)
         self.setWindowTitle("Pool Aim")
 
@@ -152,6 +183,11 @@ class Overlay(QtWidgets.QWidget):
         self._fullscreen = False
         self._saved_geometry = None
         self._toasts: list[tuple[str, float]] = []
+        self._undo: list[tuple] = []
+        self._redo: list[tuple] = []
+        self.click_through = False
+        self._pill: UnlockPill | None = None
+        self.practice: PracticeWindow | None = None
         self._t0 = time.monotonic()
 
         self.reset_layout()
@@ -195,6 +231,8 @@ class Overlay(QtWidgets.QWidget):
         self.p1 = QtCore.QPointF(r.left() + r.width() * 0.25, r.center().y())
         self.p2 = QtCore.QPointF(r.right() - r.width() * 0.25, r.center().y())
         self.marker = QtCore.QPointF(r.center())
+        self.blockers: list[QtCore.QPointF] = []
+        self.follow = 0.0
         self.last_target = "p2"
         self._snap_active = False
         self._snap_endpoint = None
@@ -262,6 +300,7 @@ class Overlay(QtWidgets.QWidget):
         self._opac_slider = self._add_slider(
             v, "Overlay opacity", 30, 100, int(self.window_opacity * 100), self._on_opacity_changed
         )
+        self._follow_slider = self._add_slider(v, "Cue: draw to follow", -100, 100, 0, self._on_follow)
 
         v.addWidget(QtWidgets.QLabel("Colour theme"))
         sw_row = QtWidgets.QHBoxLayout()
@@ -273,7 +312,7 @@ class Overlay(QtWidgets.QWidget):
             b.setCursor(QtCore.Qt.PointingHandCursor)
             b.setStyleSheet(
                 f"QPushButton{{background:rgb{rgb};border-radius:12px;"
-                "border:2px solid rgba(255,255,255,120);padding:0;}}"
+                "border:2px solid rgba(255,255,255,120);padding:0;}"
                 "QPushButton:hover{border:2px solid white;}"
             )
             b.clicked.connect(lambda _=False, c=rgb, n=name: self.set_theme(c, n))
@@ -295,6 +334,8 @@ class Overlay(QtWidgets.QWidget):
                 ("Reset (R)", self.reset_all),
                 ("Save", self.save_config),
                 ("Load", self.load_config),
+                ("Practice table (P)", self.open_practice),
+                ("Click-through (T)", self.enter_click_through),
                 ("Help (F1)", self.toggle_help),
                 ("Fullscreen (F11)", self.toggle_fullscreen),
             ]
@@ -304,7 +345,26 @@ class Overlay(QtWidgets.QWidget):
             grid.addWidget(b, i // 2, i % 2)
         v.addLayout(grid)
 
-        note = QtWidgets.QLabel("Passive overlay · no screen reading · no network")
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(6)
+        self.profile_box = QtWidgets.QComboBox()
+        self.profile_box.setEditable(True)
+        self.profile_box.setInsertPolicy(QtWidgets.QComboBox.NoInsert)
+        self.profile_box.lineEdit().setPlaceholderText("Profile name")
+        row.addWidget(self.profile_box, 1)
+        for text, tip, slot in (
+            ("Save", "Save this table as a profile", self.save_profile),
+            ("Use", "Load the chosen profile", self.use_profile),
+            ("✕", "Delete the chosen profile", self.delete_profile),
+        ):
+            b = QtWidgets.QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        v.addLayout(row)
+        self._refresh_profiles()
+
+        note = QtWidgets.QLabel("For practice only · no screen reading · no network")
         note.setObjectName("muted")
         v.addWidget(note)
         self.panel.setFixedWidth(300)
@@ -329,6 +389,7 @@ class Overlay(QtWidgets.QWidget):
         for slider, val in (
             (self._thick_slider, self.line_thickness),
             (self._opac_slider, int(self.window_opacity * 100)),
+            (self._follow_slider, int(self.follow * 100)),
         ):
             slider.blockSignals(True)
             slider.setValue(val)
@@ -337,6 +398,16 @@ class Overlay(QtWidgets.QWidget):
     def _on_thickness(self, val: int):
         self.line_thickness = val
         self.update()
+
+    def _on_follow(self, val: int):
+        self.follow = val / 100
+        self.update()
+
+    def nudge_follow(self, delta: float):
+        self.follow = round(min(max(self.follow + delta, -1.0), 1.0), 2)
+        self._sync_panel()
+        name = "stun" if abs(self.follow) < 0.05 else ("follow" if self.follow > 0 else "draw")
+        self.toast(f"Cue ball: {name} {abs(self.follow) * 100:.0f}%")
 
     def set_theme(self, rgb, name=""):
         self.color_universal = QtGui.QColor(*rgb)
@@ -375,13 +446,126 @@ class Overlay(QtWidgets.QWidget):
         self.panel.setFocus()
 
     # ---------------- Actions -----------------
+    def _positions(self) -> tuple:
+        return (_xy(self.p1), _xy(self.p2), _xy(self.marker), tuple(_xy(b) for b in self.blockers))
+
+    def _set_positions(self, state: tuple):
+        self.p1, self.p2, self.marker = (_pt(p) for p in state[:3])
+        self.blockers = [_pt(b) for b in state[3]]
+        self._keep_points_inside()
+        self.update()
+
+    def remember(self):
+        """Call before changing ball positions so Ctrl+Z can go back."""
+        self._undo = [*self._undo, self._positions()][-50:]
+        self._redo.clear()
+
+    def undo(self):
+        if self._undo:
+            self._redo.append(self._positions())
+            self._set_positions(self._undo.pop())
+
+    def redo(self):
+        if self._redo:
+            self._undo.append(self._positions())
+            self._set_positions(self._redo.pop())
+
+    def toggle_blocker(self, pos: QtCore.QPointF):
+        """Right-click: remove the blocking ball under the cursor, or add one there."""
+        hit = next((b for b in self.blockers if dist(b, pos) <= self.pocket_radius), None)
+        if hit is None and len(self.blockers) >= MAX_BLOCKERS:
+            self.toast(f"No more than {MAX_BLOCKERS} blocking balls")
+            return
+        self.remember()
+        if hit is not None:
+            self.blockers.remove(hit)
+        else:
+            self.blockers.append(self._clamp_point_to_table(pos))
+        self.update()
+
+    def enter_click_through(self):
+        """Let mouse clicks reach the window underneath. A small separate pill brings editing back."""
+        if self.click_through:
+            return
+        self.click_through = self.locked = True
+        self.panel.hide()
+        self.menu_button.hide()
+        self.setWindowFlag(QtCore.Qt.WindowTransparentForInput, True)
+        self.show()
+        self._pill = UnlockPill(self.leave_click_through)
+        self._pill.move(self.mapToGlobal(self.menu_button.pos()))
+        self._pill.show()
+        self.toast("Click-through on")
+
+    def leave_click_through(self):
+        if not self.click_through:
+            return
+        self.click_through = False
+        self.setWindowFlag(QtCore.Qt.WindowTransparentForInput, False)
+        self.menu_button.show()
+        self.show()
+        self.activateWindow()
+        if self._pill is not None:
+            self._pill.close()
+            self._pill.deleteLater()
+            self._pill = None
+        self.toast("Click-through off")
+
+    def open_practice(self):
+        self.panel.hide()
+        self.practice = PracticeWindow()
+        self.practice.closed.connect(self.show)
+        self.practice.show()
+        self.hide()
+
+    def _refresh_profiles(self, current: str = ""):
+        self.profile_box.clear()
+        self.profile_box.addItems(profiles.names())
+        self.profile_box.setEditText(current)
+
+    def save_profile(self):
+        name = self.profile_box.currentText()
+        try:
+            profiles.save(name, self.state())
+        except (ValueError, OSError) as ex:
+            self.toast(str(ex))
+            return
+        self._refresh_profiles(name.strip())
+        self.toast(f"Profile saved: {name.strip()}")
+
+    def use_profile(self):
+        name = self.profile_box.currentText()
+        try:
+            cfg = profiles.load(name)
+        except ValueError as ex:
+            self.toast(str(ex))
+            return
+        if not cfg:
+            self.toast("No such profile")
+            return
+        self.apply_state(cfg)
+        self.toast(f"Profile: {name.strip()}")
+
+    def delete_profile(self):
+        name = self.profile_box.currentText()
+        try:
+            profiles.delete(name)
+        except (ValueError, OSError) as ex:
+            self.toast(str(ex))
+            return
+        self._refresh_profiles()
+        self.toast("Profile deleted")
+
     def swap_balls(self):
+        self.remember()
         self.p1, self.p2 = self.p2, self.p1
         self.last_target = "p1" if self.last_target == "p2" else "p2"
         self.toast("Swapped cue and object ball")
 
     def reset_all(self):
+        self.remember()
         self.reset_layout()
+        self._sync_panel()
         self.toast("Reset table and balls")
 
     def toggle_help(self):
@@ -439,6 +623,12 @@ class Overlay(QtWidgets.QWidget):
         self.p1 = self._clamp_point_to_table(self.p1)
         self.p2 = self._clamp_point_to_table(self.p2)
         self.marker = self._clamp_point_to_table(self.marker)
+        self.blockers = [self._clamp_point_to_table(b) for b in self.blockers]
+
+    def _rail_rect(self) -> geometry.Rect:
+        """Where a ball's centre bounces: the table outline, or one ball radius inside it."""
+        rect = self._rect_tuple()
+        return geometry.inset_rect(rect, self.ball_radius) if self.flags["ball_rails"] else rect
 
     def _resize_from_points(self, new_pos, anchor="TL"):
         r = QtCore.QRectF(self.table_rect)
@@ -477,7 +667,7 @@ class Overlay(QtWidgets.QWidget):
 
     # ------------- Bank math -------------
     def _calculate_bank_shots(self, start_point, direction_x, direction_y, max_banks=2):
-        segs = geometry.bank_segments(_xy(start_point), (direction_x, direction_y), self._rect_tuple(), max_banks)
+        segs = geometry.bank_segments(_xy(start_point), (direction_x, direction_y), self._rail_rect(), max_banks)
         return [(_pt(p), _pt(q)) for p, q in segs]
 
     # ------------- Painting helpers -------------
@@ -609,6 +799,15 @@ class Overlay(QtWidgets.QWidget):
         if self.flags["ghost"]:
             info = self._paint_ghost(painter, segments)
 
+        if self.flags["solver"]:
+            self._paint_bank_finder(painter)
+
+        # Blocking balls
+        for b in self.blockers:
+            painter.setPen(QtGui.QPen(QtGui.QColor(255, 120, 110, 235), 2))
+            painter.setBrush(QtGui.QColor(255, 80, 70, 60))
+            painter.drawEllipse(b, self.pocket_radius, self.pocket_radius)
+
         # Handles
         painter.setBrush(QtCore.Qt.NoBrush)
         painter.setPen(QtGui.QPen(QtCore.Qt.white, 2))
@@ -651,7 +850,7 @@ class Overlay(QtWidgets.QWidget):
         cue, obj = _xy(self.p1), _xy(self.p2)
         if geometry.dist(cue, obj) < 1:
             return None
-        best = geometry.best_pocket(cue, obj, rect, self.ball_radius)
+        best = geometry.best_pocket(cue, obj, rect, self.ball_radius, obstacles=[_xy(b) for b in self.blockers])
         if best is None:
             return None
         idx, angle = best
@@ -672,6 +871,8 @@ class Overlay(QtWidgets.QWidget):
         painter.setBrush(self._rgba(40))
         painter.setPen(QtGui.QPen(self._rgba(255), 1.8, QtCore.Qt.DotLine))
         painter.drawEllipse(_pt(ghost), self.ball_radius, self.ball_radius)
+        if self.flags["tangent"]:
+            self._paint_cue_path(painter, cue, obj, pocket, ghost)
         # target pocket highlight
         self._ring(painter, _pt(pocket), self.pocket_radius + 4 + 3 * self._pulse(), color=self._rgba(190), width=2)
         # angle label near object ball
@@ -691,7 +892,40 @@ class Overlay(QtWidgets.QWidget):
         length = geometry.dist(cue, obj) + geometry.dist(obj, pocket)
         return {"pocket": idx + 1, "angle": angle, "length": length}
 
-    def _pill(self, painter, rect, text, alpha=215, accent=False):
+    def _paint_cue_path(self, painter, cue, obj, pocket, ghost):
+        """Where the cue ball heads after contact, for the chosen amount of draw or follow."""
+        aim = (ghost[0] - cue[0], ghost[1] - cue[1])
+        after = geometry.cue_after_contact(aim, (pocket[0] - obj[0], pocket[1] - obj[1]), self.follow)
+        strength = math.hypot(*after)
+        if strength < 0.04:
+            return
+        reach = self.table_rect.width() * (0.05 + 0.25 * strength)
+        ux, uy = after[0] / strength, after[1] / strength
+        end = geometry.clamp_to_rect((ghost[0] + ux * reach, ghost[1] + uy * reach), self._rect_tuple())
+        painter.setPen(QtGui.QPen(QtGui.QColor(255, 255, 255, 200), 2, QtCore.Qt.DashDotLine, QtCore.Qt.RoundCap))
+        painter.drawLine(_pt(ghost), _pt(end))
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(QtGui.QColor(255, 255, 255, 220))
+        painter.drawEllipse(_pt(end), 4, 4)
+
+    def _paint_bank_finder(self, painter):
+        """Best one-rail bank into each pocket, skipping lines that a blocking ball stops."""
+        obj = _xy(self.p2)
+        blockers = [_xy(b) for b in self.blockers]
+        for pocket in geometry.pocket_centers(self._rect_tuple()):
+            for hit in geometry.bank_to_pocket(obj, pocket, self._rail_rect()):
+                if geometry.cut_angle(_xy(self.p1), obj, hit, self.ball_radius) > 75:
+                    continue
+                if any(geometry.path_blocked(a, b, blockers, self.ball_radius) for a, b in ((obj, hit), (hit, pocket))):
+                    continue
+                painter.setPen(QtGui.QPen(QtGui.QColor(255, 211, 77, 200), 1.8, QtCore.Qt.DashLine))
+                painter.drawPolyline(QtGui.QPolygonF([_pt(obj), _pt(hit), _pt(pocket)]))
+                painter.setPen(QtCore.Qt.NoPen)
+                painter.setBrush(QtGui.QColor(255, 211, 77, 230))
+                painter.drawEllipse(_pt(hit), 5, 5)
+                break
+
+    def _draw_pill(self, painter, rect, text, alpha=215, accent=False):
         painter.setPen(QtCore.Qt.NoPen)
         painter.setBrush(QtGui.QColor(15, 17, 23, alpha))
         painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
@@ -711,6 +945,8 @@ class Overlay(QtWidgets.QWidget):
             diff = geometry.difficulty(info["angle"], info["length"], self.table_rect.width())
             parts.append(f"Cut {info['angle']:.0f}° → pocket {info['pocket']}")
             parts.append(diff)
+        elif self.flags["ghost"]:
+            parts.append("No clear direct pocket")
         if segments:
             parts.append(f"{max(0, len(segments) - 1)} bank{'s' if len(segments) != 2 else ''}")
             if snapped:
@@ -719,7 +955,7 @@ class Overlay(QtWidgets.QWidget):
         fm = QtGui.QFontMetricsF(font)
         w = fm.horizontalAdvance(text) + 36
         rect = QtCore.QRectF((self.width() - w) / 2, 12, w, 28)
-        self._pill(painter, rect, text, accent=True)
+        self._draw_pill(painter, rect, text, accent=True)
 
     def _paint_toasts(self, painter):
         now = time.monotonic()
@@ -735,7 +971,7 @@ class Overlay(QtWidgets.QWidget):
             w = fm.horizontalAdvance(text) + 34
             y = self.height() - 56 - i * 36 + (1 - rise) * 12
             painter.setOpacity(a)
-            self._pill(painter, QtCore.QRectF((self.width() - w) / 2, y, w, 28), text, alpha=235, accent=True)
+            self._draw_pill(painter, QtCore.QRectF((self.width() - w) / 2, y, w, 28), text, alpha=235, accent=True)
         painter.setOpacity(1.0)
 
     def _paint_help(self, painter):
@@ -772,6 +1008,9 @@ class Overlay(QtWidgets.QWidget):
         if ctrl and k == QtCore.Qt.Key_L:
             self.load_config()
             return
+        if ctrl and k in (QtCore.Qt.Key_Z, QtCore.Qt.Key_Y):
+            self.undo() if k == QtCore.Qt.Key_Z else self.redo()
+            return
         simple = {
             QtCore.Qt.Key_O: self._toggle_panel,
             QtCore.Qt.Key_X: self.swap_balls,
@@ -782,6 +1021,11 @@ class Overlay(QtWidgets.QWidget):
             QtCore.Qt.Key_F11: self.toggle_fullscreen,
             QtCore.Qt.Key_Return: self.toggle_lock,
             QtCore.Qt.Key_Enter: self.toggle_lock,
+            QtCore.Qt.Key_P: self.open_practice,
+            QtCore.Qt.Key_T: self.enter_click_through,
+            QtCore.Qt.Key_BracketLeft: lambda: self.nudge_follow(-0.1),
+            QtCore.Qt.Key_BracketRight: lambda: self.nudge_follow(0.1),
+            QtCore.Qt.Key_B: lambda: self.set_flag("solver", not self.flags["solver"], notify=True),
             QtCore.Qt.Key_G: lambda: self.set_flag("ghost", not self.flags["ghost"], notify=True),
             QtCore.Qt.Key_H: lambda: self.set_flag("hud", not self.flags["hud"], notify=True),
             QtCore.Qt.Key_A: lambda: self.set_flag("animate", not self.flags["animate"], notify=True),
@@ -794,13 +1038,15 @@ class Overlay(QtWidgets.QWidget):
                 self.toggle_help()
             elif self.carrying is not None:
                 self.carrying = None
-                self.update()
+                if self._undo:
+                    self._set_positions(self._undo.pop())
             else:
                 self.close()
             return
 
         if QtCore.Qt.Key_1 <= k <= QtCore.Qt.Key_6:
             target = self.pocket_centers()[k - QtCore.Qt.Key_1]
+            self.remember()
             if self.last_target == "p1":
                 self.p1 = QtCore.QPointF(target)
             else:
@@ -831,9 +1077,14 @@ class Overlay(QtWidgets.QWidget):
             self.update()
             return
 
+        if e.button() == QtCore.Qt.RightButton and self.carrying is None and self.table_rect.contains(pos):
+            self.toggle_blocker(pos)
+            return
+
         if left:
             for name in ("p1", "p2"):
                 if dist(pos, getattr(self, name)) <= self.handle_radius:
+                    self.remember()
                     self.carrying = name
                     self.last_target = name
                     self.carry_offset = pos - getattr(self, name)
@@ -842,6 +1093,7 @@ class Overlay(QtWidgets.QWidget):
 
         if self.carrying is None:
             if dist(pos, self.marker) <= self.pocket_radius:
+                self.remember()
                 self.dragging_handle = "marker"
                 return
             if not self.locked:
@@ -892,6 +1144,7 @@ class Overlay(QtWidgets.QWidget):
                 self.p1 += dp
                 self.p2 += dp
                 self.marker += dp
+                self.blockers = [b + dp for b in self.blockers]
                 self.update()
                 return
         super().mouseMoveEvent(e)
@@ -901,25 +1154,49 @@ class Overlay(QtWidgets.QWidget):
         super().mouseReleaseEvent(e)
 
     # ------------- Persist -------------
-    def save_config(self):
+    def state(self) -> dict:
+        """Everything worth saving, as plain JSON data."""
         r = self.table_rect
-        cfg = {
+        c = self.color_universal
+        return {
             "table_rect": [r.left(), r.top(), r.width(), r.height()],
-            "p1": [self.p1.x(), self.p1.y()],
-            "p2": [self.p2.x(), self.p2.y()],
-            "marker": [self.marker.x(), self.marker.y()],
+            "p1": list(_xy(self.p1)),
+            "p2": list(_xy(self.p2)),
+            "marker": list(_xy(self.marker)),
+            "blockers": [list(_xy(b)) for b in self.blockers],
             "last_target": self.last_target,
             "toggles": dict(self.flags),
-            "visuals": {"thickness": self.line_thickness, "opacity": self.window_opacity},
-            "color": [
-                self.color_universal.red(),
-                self.color_universal.green(),
-                self.color_universal.blue(),
-                self.color_universal.alpha(),
-            ],
+            "visuals": {"thickness": self.line_thickness, "opacity": self.window_opacity, "follow": self.follow},
+            "color": [c.red(), c.green(), c.blue(), c.alpha()],
         }
+
+    def apply_state(self, cfg: dict):
+        """Apply settings that already went through ``config.sanitize``."""
+        if "table_rect" in cfg:
+            self.table_rect = QtCore.QRectF(*cfg["table_rect"])
+        for name in ("p1", "p2", "marker"):
+            if name in cfg:
+                setattr(self, name, _pt(cfg[name]))
+        if "blockers" in cfg:
+            self.blockers = [_pt(b) for b in cfg["blockers"]]
+        self.last_target = cfg.get("last_target", self.last_target)
+        self.flags.update(cfg.get("toggles", {}))
+        vis = cfg.get("visuals", {})
+        self.line_thickness = vis.get("thickness", self.line_thickness)
+        self.window_opacity = vis.get("opacity", self.window_opacity)
+        self.follow = vis.get("follow", self.follow)
+        self.setWindowOpacity(self.window_opacity)
+        if "color" in cfg:
+            self.color_universal = QtGui.QColor(*cfg["color"])
+        self._keep_points_inside()
+        if hasattr(self, "_switches"):
+            self._sync_panel()
+            self._sync_timer()
+        self.update()
+
+    def save_config(self):
         try:
-            log.info("Config saved to %s", config.save(cfg))
+            log.info("Config saved to %s", config.save(self.state()))
             self.toast("Settings saved ✔")
         except OSError as ex:
             log.error("Save failed: %s", ex)
@@ -929,27 +1206,10 @@ class Overlay(QtWidgets.QWidget):
         cfg = config.load()
         if not cfg:
             return
-        if "table_rect" in cfg:
-            self.table_rect = QtCore.QRectF(*cfg["table_rect"])
-        for name in ("p1", "p2", "marker"):
-            if name in cfg:
-                setattr(self, name, QtCore.QPointF(*cfg[name]))
-        self.last_target = cfg.get("last_target", self.last_target)
-        for k, v in cfg.get("toggles", {}).items():
-            self.flags[k] = v
-        vis = cfg.get("visuals", {})
-        self.line_thickness = vis.get("thickness", self.line_thickness)
-        self.window_opacity = vis.get("opacity", self.window_opacity)
-        self.setWindowOpacity(self.window_opacity)
-        if "color" in cfg:
-            self.color_universal = QtGui.QColor(*cfg["color"])
-        self._keep_points_inside()
+        self.apply_state(cfg)
         if hasattr(self, "_switches"):
-            self._sync_panel()
-            self._sync_timer()
             self.toast("Settings loaded ✔")
         log.info("Config loaded")
-        self.update()
 
 
 def parse_args(argv=None):
@@ -958,12 +1218,14 @@ def parse_args(argv=None):
     ap.add_argument("--no-animation", action="store_true", help="start with animations disabled")
     ap.add_argument("--fullscreen", action="store_true", help="start with the overlay covering the whole screen")
     ap.add_argument("--reset-config", action="store_true", help="ignore the saved settings file for this run")
+    ap.add_argument("--practice", action="store_true", help="open the offline practice table instead of the overlay")
     return ap.parse_args(argv)
 
 
 def main(argv=None) -> None:
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    accepted_before = legal.accepted()
     if args.reset_config:
         import os
         import tempfile
@@ -971,6 +1233,12 @@ def main(argv=None) -> None:
         os.environ["POOL_AIM_CONFIG"] = os.path.join(tempfile.mkdtemp(prefix="pool-aim-"), "config.json")
     QtWidgets.QApplication.setAttribute(QtCore.Qt.AA_EnableHighDpiScaling, True)
     app = QtWidgets.QApplication(sys.argv[:1])
+    if not accepted_before and not legal.ensure_accepted():
+        sys.exit(0)
+    if args.practice:
+        practice = PracticeWindow()
+        practice.show()
+        sys.exit(app.exec_())
     w = Overlay(animate=False if args.no_animation else None)
     w.show()
     if args.fullscreen:

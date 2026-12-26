@@ -1,13 +1,12 @@
-"""Render README screenshots and the demo GIF over a synthetic pool table.
+"""Render the README screenshots over a synthetic pool table.
 
-Run from the repo root:  ``python tools/render_assets.py``  (needs PyQt5 and Pillow).
+Run from the repo root:  ``python tools/render_assets.py``  (needs PyQt5).
 Nothing here touches the screen or any other process: frames are painted offscreen with
 ``Overlay.paint_scene`` onto a drawn background, so the images are reproducible.
 """
 
 from __future__ import annotations
 
-import io
 import math
 import os
 import sys
@@ -18,10 +17,11 @@ from pathlib import Path
 os.environ["POOL_AIM_CONFIG"] = str(Path(tempfile.gettempdir()) / "pool-aim-render.json")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from PIL import Image  # noqa: E402
 from PyQt5 import QtCore, QtGui, QtWidgets  # noqa: E402
 
+from pool_aim import physics  # noqa: E402
 from pool_aim.app import Overlay  # noqa: E402
+from pool_aim.practice import PracticeWindow  # noqa: E402
 from pool_aim.themes import THEMES  # noqa: E402
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "images"
@@ -146,13 +146,6 @@ def save(img: QtGui.QImage, name: str, width: int | None = None):
     print("wrote", path.relative_to(OUT.parent.parent), f"{path.stat().st_size // 1024} KB")
 
 
-def to_pil(img: QtGui.QImage) -> Image.Image:
-    buf = QtCore.QBuffer()
-    buf.open(QtCore.QIODevice.ReadWrite)
-    img.save(buf, "PNG")
-    return Image.open(io.BytesIO(bytes(buf.data()))).convert("RGB")
-
-
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -200,45 +193,43 @@ def main():
 
     # 8. Themes grid
     tiles = []
-    for i in range(len(THEMES)):
-        w = make_overlay(i, lines=False, double_bank=False)
+    for name, colour in [*THEMES, ("Any colour you like", (255, 145, 90))]:
+        w = make_overlay(0, lines=False, double_bank=False)
+        w.set_theme(colour)
         w.p1 = QtCore.QPointF(360, 520)
         w.p2 = QtCore.QPointF(560, 440)
-        f = frame(w, 0.7).scaledToWidth(560, QtCore.Qt.SmoothTransformation)
+        f = frame(w, 0.7).scaledToWidth(440, QtCore.Qt.SmoothTransformation)
         p = QtGui.QPainter(f)
         p.setPen(QtGui.QColor(255, 255, 255))
         font = QtGui.QFont("Arial", 11)
         font.setBold(True)
         p.setFont(font)
-        p.drawText(QtCore.QRectF(0, f.height() - 40, f.width(), 30), QtCore.Qt.AlignCenter, THEMES[i][0])
+        p.drawText(QtCore.QRectF(0, f.height() - 40, f.width(), 30), QtCore.Qt.AlignCenter, name)
         p.end()
         tiles.append(f)
-    cols, rows = 3, 2
+    cols, rows = 4, 2
     tw, th = tiles[0].width(), tiles[0].height()
     sheet = QtGui.QImage(tw * cols, th * rows, QtGui.QImage.Format_RGB32)
     p = QtGui.QPainter(sheet)
-    for i, t in enumerate(tiles[:6]):
+    for i, t in enumerate(tiles):
         p.drawImage((i % cols) * tw, (i // cols) * th, t)
     p.end()
     save(sheet, "themes.png")
 
-    # 9. Animated demo GIF: object ball slides, aim sweeps, pulses flow
-    w = make_overlay(2)
-    w.set_flag("lines", False)
-    frames = []
-    n = 72
-    for i in range(n):
-        s = i / n
-        w.p1 = QtCore.QPointF(300, 520)
-        ang = math.sin(s * 2 * math.pi)
-        w.p2 = QtCore.QPointF(520 + 70 * math.cos(s * 2 * math.pi), 420 + 90 * ang)
-        w.carrying = "p2" if 0.0 <= s < 1 else None
-        img = frame(w, t=i * 0.06, toast="Pick up · move · click to drop" if i < 30 else None)
-        small = to_pil(img).resize((800, 500), Image.LANCZOS)
-        frames.append(small.quantize(colors=128, method=Image.MEDIANCUT, dither=0))
-    w.carrying = None
-    frames[0].save(OUT / "demo.gif", save_all=True, append_images=frames[1:], duration=50, loop=0, optimize=True)
-    print("wrote docs/images/demo.gif", (OUT / "demo.gif").stat().st_size // 1024, "KB")
+    # Bank finder with a ball in the way
+    w = make_overlay(4, lines=False, bank=False, double_bank=False, ghost=False, solver=True)
+    w.p1 = QtCore.QPointF(380, 560)
+    w.p2 = QtCore.QPointF(700, 470)
+    w.blockers = [QtCore.QPointF(840, 330)]
+    save(frame(w, 0.4, scatter=False), "bank-finder.png", 900)
+
+    # Practice table
+    w = PracticeWindow()
+    w.resize(1200, 740)
+    w.new_layout(physics.scatter(8, 5), "Random layout")
+    cue, target = w.table.cue, w.table.balls[3]
+    w.angle, w.follow = math.atan2(target.y - cue.y + 1.2, target.x - cue.x), 0.6
+    save(w.grab().toImage(), "practice.png", 1100)
 
 
 if __name__ == "__main__":

@@ -20,3 +20,15 @@ jobs:
       - run: QT_QPA_PLATFORM=offscreen pytest
       - run: bandit -q -r src
       - run: pip-audit -r requirements.txt
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: The app must never ask for internet access
+        run: "! grep -rn 'uses-permission.*INTERNET' android/app/src"
+      - run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with: { name: pool-aim-debug-apk, path: android/app/build/outputs/apk/debug/*.apk }

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="Pool Aim - a passive aiming overlay">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="Pool Aim - learn to see the shot">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0d1226"/><stop offset="1" stop-color="#101d2e"/>
@@ -28,10 +28,10 @@
   </g>
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="64" y="132" font-size="68" font-weight="800" fill="#fff">Pool Aim</text>
-    <text x="66" y="176" font-size="24" fill="#9fb3c8">A passive, always-on-top aiming overlay</text>
-    <text x="66" y="212" font-size="24" fill="#9fb3c8">Ghost ball · cut angle · banks · themes</text>
+    <text x="66" y="176" font-size="24" fill="#9fb3c8">Learn to see the shot</text>
+    <text x="66" y="212" font-size="24" fill="#9fb3c8">Practice table · drills · aiming overlay</text>
     <g font-size="15" font-weight="600">
-      <rect x="66" y="244" width="116" height="30" rx="15" fill="none" stroke="#00e5ff"/><text x="124" y="264" fill="#00e5ff" text-anchor="middle">PyQt5</text>
+      <rect x="66" y="244" width="116" height="30" rx="15" fill="none" stroke="#00e5ff"/><text x="124" y="264" fill="#00e5ff" text-anchor="middle">Free</text>
       <rect x="194" y="244" width="150" height="30" rx="15" fill="none" stroke="#4cd964"/><text x="269" y="264" fill="#4cd964" text-anchor="middle">No screen reading</text>
       <rect x="356" y="244" width="116" height="30" rx="15" fill="none" stroke="#ffc107"/><text x="414" y="264" fill="#ffc107" text-anchor="middle">MIT</text>
     </g>

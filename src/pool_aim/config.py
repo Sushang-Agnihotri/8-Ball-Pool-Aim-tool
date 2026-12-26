@@ -17,7 +17,20 @@ from pathlib import Path
 from typing import Any
 
 MAX_CONFIG_BYTES = 64 * 1024
-TOGGLE_KEYS = ("lines", "single", "bank", "double_bank", "ghost", "hud", "animate", "snap")
+TOGGLE_KEYS = (
+    "lines",
+    "single",
+    "bank",
+    "double_bank",
+    "ghost",
+    "hud",
+    "animate",
+    "snap",
+    "tangent",
+    "solver",
+    "ball_rails",
+)
+MAX_BLOCKERS = 15
 MAX_COORD = 20000.0  # generous upper bound for any screen coordinate
 
 
@@ -69,6 +82,10 @@ def sanitize(raw: Any) -> dict[str, Any]:
         if pair:
             out[key] = pair
 
+    blockers = raw.get("blockers")
+    if isinstance(blockers, (list, tuple)):
+        out["blockers"] = [p for p in map(_pair, blockers[:MAX_BLOCKERS]) if p]
+
     if raw.get("last_target") in ("p1", "p2"):
         out["last_target"] = raw["last_target"]
 
@@ -81,6 +98,9 @@ def sanitize(raw: Any) -> dict[str, Any]:
         vis: dict[str, float] = {}
         t = _num(visuals.get("thickness"), 1, 10)
         o = _num(visuals.get("opacity"), 0.3, 1.0)
+        f = _num(visuals.get("follow"), -1.0, 1.0)
+        if f is not None:
+            vis["follow"] = f
         if t is not None:
             vis["thickness"] = int(t)
         if o is not None:
