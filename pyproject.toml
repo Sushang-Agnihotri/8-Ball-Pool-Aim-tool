@@ -10,7 +10,8 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Sushang Agnihotri" }]
-dependencies = ["PyQt5>=5.15.9,<6"]
+# 5.15.12 crashes at start on Linux with Python 3.12
+dependencies = ["PyQt5>=5.15.9,<6,!=5.15.12"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "bandit>=1.7", "pip-audit>=2.7"]
