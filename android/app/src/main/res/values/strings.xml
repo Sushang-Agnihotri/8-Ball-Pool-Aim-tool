@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pool Aim</string>
+    <string name="tagline">Learn to see the shot</string>
+    <string name="practice_title">Practice table</string>
+    <string name="practice_body">A real-physics pool table with aiming guides. Works offline.</string>
+    <string name="drills_title">Drills</string>
+    <string name="drills_body">%1$d short lessons, from straight pots to banks. Done: %2$d</string>
+    <string name="overlay_title">Aiming overlay</string>
+    <string name="overlay_body">Guide lines you place by hand, on top of another app. Only where the rules allow it.</string>
+    <string name="overlay_stop">Stop the overlay</string>
+    <string name="about_title">Rules, privacy and licence</string>
+    <string name="about_body">What this app does, what it never does, and your responsibility.</string>
+    <string name="stats">Shots %1$d  ·  Potted %2$d  ·  Best streak %3$d</string>
+    <string name="disclaimer_line">Free and open source. Not affiliated with Miniclip or any game company. v%1$s</string>
+
+    <string name="notice_title">Before you start</string>
+    <string name="notice_text">Pool Aim is a free training and practice tool. It draws lines that you place by hand. It never reads your screen, controls a game or connects to the internet.\n\n• Do not use it to gain an unfair advantage over other people. Many online games ban aiming aids of any kind. Using one can cost you your account, items or money, and that is your responsibility.\n\n• Never use it in matches for money, prizes, tournaments or betting.\n\n• Not affiliated. This app is not made, endorsed or supported by Miniclip or any other game company. Game names and trademarks belong to their owners.\n\n• No warranty. The software is provided “as is” under the MIT License. The lines are estimates and can be wrong. To the extent the law allows, the authors are not liable for any loss that comes from using it.\n\nPrivacy: the app has no internet permission. Your settings and practice scores stay on this phone. Nothing is collected.</string>
+    <string name="notice_fair">I will only use it for practice, or where the rules allow it.</string>
+    <string name="notice_risk">I understand that I use it at my own risk.</string>
+    <string name="accept">Accept</string>
+    <string name="quit">Quit</string>
+    <string name="close">Close</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="overlay_ask_title">Start the overlay?</string>
+    <string name="overlay_ask_text">Use it only for practice, offline play, or in apps whose rules allow aiming aids. It must not be used against people who have not agreed to it.\n\nThe app cannot see what is under the lines. You line them up yourself.</string>
+    <string name="overlay_ask_ok">I agree, start</string>
+    <string name="permission_title">One permission needed</string>
+    <string name="permission_text">Android has to let Pool Aim show lines over other apps. On the next screen, find Pool Aim and allow it, then come back.</string>
+    <string name="permission_ok">Open settings</string>
+    <string name="overlay_unsupported">This phone does not support overlays. The practice table still works.</string>
+    <string name="overlay_running">Pool Aim overlay is on</string>
+    <string name="overlay_running_text">Tap to open Pool Aim</string>
+    <string name="overlay_channel">Aiming overlay</string>
+    <string name="stop">Stop</string>
+
+    <string name="tool_menu">Overlay tools</string>
+    <string name="tool_move">Move</string>
+    <string name="tool_play">Lock</string>
+    <string name="tool_ghost">Ghost</string>
+    <string name="tool_banks">Banks</string>
+    <string name="tool_finder">Finder</string>
+    <string name="tool_ball_add">Ball +</string>
+    <string name="tool_ball_remove">Ball −</string>
+    <string name="tool_swap">Swap</string>
+    <string name="tool_colour">Colour</string>
+    <string name="tool_reset">Reset</string>
+    <string name="tool_hide">Hide</string>
+    <string name="tool_close">Close</string>
+
+    <string name="layout_eight">8-ball</string>
+    <string name="layout_nine">9-ball</string>
+    <string name="layout_random">Random</string>
+    <string name="layout_drill">Next drill</string>
+    <string name="guides_off">Guides: off</string>
+    <string name="guides_short">Guides: short</string>
+    <string name="guides_full">Guides: full</string>
+    <string name="undo">Undo</string>
+    <string name="place_cue">Drag the cue ball to a free spot, then shoot.</string>
+    <string name="cleared">Table cleared!</string>
+    <string name="drill_done">Drill done. Tap Next drill.</string>
+    <string name="drill_missed">Missed. Tap Undo to try again.</string>
+    <string name="aim_hint">Drag on the table to aim. Pull the cue on the left down and let go to shoot.</string>
+    <string name="drill_line">Drill %1$d/%2$d: %3$s</string>
+    <string name="score_line">Shots %1$d  ·  Potted %2$d  ·  Streak %3$d</string>
+    <string name="practice_table_description">Pool table. Drag to aim, pull the cue on the left to shoot.</string>
+    <string-array name="drills">
+        <item>Straight in. Stop the cue ball dead with a centre hit.</item>
+        <item>30° cut. Aim at the ghost ball, not at the ball itself.</item>
+        <item>Thin cut. Little contact, more speed.</item>
+        <item>Long pot. Distance punishes small errors.</item>
+        <item>Draw back. Hit low so the cue ball comes back to you.</item>
+        <item>Side pocket. Side pockets like shallow angles.</item>
+        <item>Single bank. Bank the 1 off the far rail.</item>
+        <item>Traffic. Only one pocket is open. Find it.</item>
+    </string-array>
+</resources>

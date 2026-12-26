@@ -16,7 +16,7 @@ body:
     id: os
     attributes:
       label: Operating system
-      options: [Windows 10/11, macOS, Linux (X11), Linux (Wayland), Other]
+      options: [Windows 10/11, macOS, Linux (X11), Linux (Wayland), Android, Other]
   - type: textarea
     id: logs
     attributes: { label: Console output / screenshot, render: shell }

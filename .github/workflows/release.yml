@@ -15,5 +15,9 @@ jobs:
       - run: pyinstaller --noconsole --onefile --name PoolAim --paths src aim.py
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/PoolAim.exe
+          files: |
+            dist/PoolAim.exe
+            DISCLAIMER.md
+            THIRD_PARTY_NOTICES.md
+            licenses/GPL-3.0.txt
           generate_release_notes: true

@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.0.0
+### Added
+- **Android app:** offline practice table, 8 drills and a hand-placed overlay. No internet permission, about 75 KB.
+- **Practice table** (`P` or `--practice`): real pool physics with draw, follow and side spin, 8-ball, 9-ball and random
+  layouts, 8 drills, undo and three guide levels.
+- **Cue ball path** after contact, from draw to follow (`[` and `]`).
+- **Bank finder** (`B`): every one-rail bank with the exact point on the rail.
+- **Blocking balls** (right-click): blocked shots are skipped when the easiest pocket is picked.
+- **Click-through mode** (`T`), named **profiles**, and undo / redo.
+- Option to bounce lines at the ball edge, which is more accurate than the rail line.
+- First-run notice that has to be accepted, plus DISCLAIMER, TERMS, PRIVACY and THIRD_PARTY_NOTICES.
+- 3D videos rendered from the app's own physics engine (`tools/video`).
+### Changed
+- The cut angle is measured to the ghost ball, which is correct for close shots.
+### Fixed
+- `Esc` could leave a hidden process running.
+- The theme swatches in the settings panel lost their styling.
+- The release now includes the GPL text and notices that the bundled PyQt5 requires.
+
 ## 1.1.0
 ### Added
 - **Ghost ball + cut angle:** picks the easiest pocket for the object ball, draws the ghost position and angle.

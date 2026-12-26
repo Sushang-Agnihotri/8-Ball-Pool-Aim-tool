@@ -9,3 +9,10 @@ body:
   - type: textarea
     id: alt
     attributes: { label: Alternatives you considered }
+  - type: checkboxes
+    id: fair
+    attributes:
+      label: Fair play
+      options:
+        - label: This idea does not read a game's screen, automate play, change a game or avoid detection.
+          required: true
